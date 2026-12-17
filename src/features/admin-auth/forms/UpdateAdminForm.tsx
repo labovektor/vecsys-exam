@@ -35,8 +35,7 @@ const UpdateAdminForm = ({
   const trpc = useTRPC()
   const updateAdmin = useMutation(
     trpc.adminAuth.update.mutationOptions({
-      onSuccess: (data) => {
-        console.log(data)
+      onSuccess: () => {
         toast.success("Profil berhasil diupdate")
       },
       onError: (error) => {

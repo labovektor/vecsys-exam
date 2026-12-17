@@ -60,7 +60,9 @@ export const excelParticipantColumn: IColumn[] = [
 ]
 
 export const participantColumnns: ColumnDef<
-  Participant & { participantSession: ParticipantSession | null }
+  Participant & {
+    participantSession: Pick<ParticipantSession, "createdAt"> | null
+  }
 >[] = [
   {
     accessorKey: "id",

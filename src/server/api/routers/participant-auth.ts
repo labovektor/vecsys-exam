@@ -1,8 +1,13 @@
 import { loginSchema } from "@/features/participant-auth/schema"
 import { createTRPCRouter, publicProcedure } from "../trpc"
 import { isBefore } from "date-fns"
-import { z } from "zod"
 import { appendActivityLog } from "@/lib/logger"
+import { createJwt, verifyJwt } from "@/lib/jwt"
+import { AuthenticationError } from "@/use-cases/errors"
+
+// Short-lived proof that email + passcode were checked. loginAction reads it to start the exam.
+export const PRE_LOGIN_COOKIE = "xt_pre"
+const PRE_LOGIN_SECONDS = 10 * 60
 
 export const participantAuthRouter = createTRPCRouter({
   login: publicProcedure.input(loginSchema).mutation(async ({ ctx, input }) => {
@@ -13,13 +18,8 @@ export const participantAuthRouter = createTRPCRouter({
       },
       include: {
         exam: true,
-        participantSession: true,
       },
     })
-
-    if (!participants) {
-      throw new Error("Email atau kode tidak valid")
-    }
 
     const participant = participants.find(
       (p) => p.exam.passcode === input.examCode,
@@ -52,34 +52,58 @@ export const participantAuthRouter = createTRPCRouter({
       type: "login_exam",
     })
 
-    return {
-      id: participant.id,
-    }
+    ctx.cookies.set(
+      PRE_LOGIN_COOKIE,
+      createJwt(participant.id, participant.examId, PRE_LOGIN_SECONDS),
+      {
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        maxAge: PRE_LOGIN_SECONDS,
+      },
+    )
   }),
 
-  getExam: publicProcedure
-    .input(z.object({ id: z.string() }))
-    .query(async ({ ctx, input }) => {
-      const { db } = ctx
-      const participant = await db.participant.findFirst({
-        where: {
-          id: input.id,
+  getExam: publicProcedure.query(async ({ ctx }) => {
+    const { db } = ctx
+    const token = ctx.cookies.get(PRE_LOGIN_COOKIE)?.value
+    if (!token) throw new AuthenticationError()
+
+    let participantId: string
+    try {
+      participantId = verifyJwt(token).sub
+    } catch {
+      throw new AuthenticationError()
+    }
+
+    const participant = await db.participant.findFirst({
+      where: {
+        id: participantId,
+      },
+      include: {
+        // Only what the confirm page shows: never the passcode.
+        exam: {
+          select: {
+            title: true,
+            description: true,
+            startTime: true,
+            endTime: true,
+            duration: true,
+          },
         },
-        include: {
-          exam: true,
-        },
-      })
+      },
+    })
 
-      if (!participant) {
-        throw new Error("Participant not found")
-      }
+    if (!participant) {
+      throw new Error("Participant not found")
+    }
 
-      await appendActivityLog({
-        examId: participant.examId,
-        participantId: participant.id,
-        type: "access_exam",
-      })
+    await appendActivityLog({
+      examId: participant.examId,
+      participantId: participant.id,
+      type: "access_exam",
+    })
 
-      return participant.exam
-    }),
+    return participant.exam
+  }),
 })

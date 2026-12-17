@@ -3,6 +3,7 @@ import { getLogActivity } from "@/lib/logger"
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc"
 import { NotFoundError } from "@/use-cases/errors"
 import { z } from "zod"
+import { assertExamOwner } from "../ownership"
 
 export const examManagementRouter = createTRPCRouter({
   getAll: protectedProcedure.query(({ ctx }) => {
@@ -101,7 +102,9 @@ export const examManagementRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .query(({ input }) => {
+    .query(async ({ ctx, input }) => {
+      // Also stops path tricks in the id: only a real exam id gets this far.
+      await assertExamOwner(ctx.db, ctx.user.id, { id: input.id })
       const { error, data } = getLogActivity(input.id)
       if (error) {
         throw new Error(error)

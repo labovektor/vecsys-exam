@@ -9,6 +9,7 @@ import { Bucket } from "@/lib/supabase/bucket"
 import { supabaseAdminClient } from "@/lib/supabase/server"
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc"
 import { z } from "zod"
+import { assertExamOwner, byOption, byQuestion, bySection } from "../ownership"
 
 export const MAX_FILE_SIZE_IMAGE = 5 * 1024 * 1024
 export const MAX_FILE_SIZE_FILE = 10 * 1024 * 1024
@@ -20,12 +21,13 @@ export const questionRouter = createTRPCRouter({
         sectionId: z.string().nullable(),
       }),
     )
-    .query(({ ctx, input }) => {
+    .query(async ({ ctx, input }) => {
       const { db } = ctx
 
       if (!input.sectionId) {
         return []
       }
+      await assertExamOwner(db, ctx.user.id, bySection(input.sectionId))
 
       return db.question.findMany({
         where: {
@@ -50,6 +52,7 @@ export const questionRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, bySection(input.sectionId))
 
       const tmp = new Date().getTime().toString()
 
@@ -201,6 +204,7 @@ export const questionRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, byQuestion(input.id))
 
       const tmp = new Date().getTime().toString()
 
@@ -248,6 +252,7 @@ export const questionRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, byQuestion(input.questionId))
 
       const tmp = new Date().getTime().toString()
       const id = crypto.randomUUID()
@@ -292,6 +297,12 @@ export const questionRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      // questionId is part of the upload path, so it must match the option too.
+      await assertExamOwner(
+        db,
+        ctx.user.id,
+        byOption(input.id, input.questionId),
+      )
 
       const tmp = new Date().getTime().toString()
 
@@ -336,6 +347,7 @@ export const questionRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, byQuestion(input.questionId))
 
       const filesBuffer = Buffer.from(input.attr.file, "base64")
 
@@ -416,8 +428,9 @@ export const questionRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .mutation(({ ctx, input }) => {
+    .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, byOption(input.id))
       return db.multipleChoiceOption.delete({
         where: {
           id: input.id,
@@ -431,8 +444,9 @@ export const questionRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .mutation(({ ctx, input }) => {
+    .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, byQuestion(input.id))
       return db.question.delete({
         where: {
           id: input.id,

@@ -5,6 +5,7 @@ import {
   updateSectionSchema,
 } from "@/features/question/schema"
 import type { SectionType } from "../../../../prisma/generated/enums"
+import { assertExamOwner, bySection } from "../ownership"
 
 export const sectionRouter = createTRPCRouter({
   getSections: protectedProcedure
@@ -13,8 +14,9 @@ export const sectionRouter = createTRPCRouter({
         examId: z.string(),
       }),
     )
-    .query(({ ctx, input }) => {
+    .query(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, { id: input.examId })
 
       return db.section.findMany({
         where: {
@@ -34,8 +36,9 @@ export const sectionRouter = createTRPCRouter({
     }),
   addSection: protectedProcedure
     .input(addSectionSchema)
-    .mutation(({ ctx, input }) => {
+    .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, { id: input.examId })
 
       return db.section.create({
         data: {
@@ -51,8 +54,9 @@ export const sectionRouter = createTRPCRouter({
 
   updateSection: protectedProcedure
     .input(updateSectionSchema)
-    .mutation(({ ctx, input }) => {
+    .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, bySection(input.id))
 
       return db.section.update({
         where: {
@@ -74,8 +78,9 @@ export const sectionRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .mutation(({ ctx, input }) => {
+    .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, bySection(input.id))
 
       return db.section.delete({
         where: {

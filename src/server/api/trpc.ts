@@ -139,7 +139,8 @@ const examMiddleware = t.middleware(async ({ ctx, next }) => {
   if (!token) throw new AuthenticationError()
   let payload: { sub: string; examId: string }
   try {
-    payload = verifyJwt(token)
+    // Expiry is checked against the DB session below, so a late request can still lock the exam.
+    payload = verifyJwt(token, true)
   } catch (error) {
     throw new AuthenticationError()
   }
@@ -169,8 +170,17 @@ const examMiddleware = t.middleware(async ({ ctx, next }) => {
 
   const now = new Date()
 
-  if (!session || session.token !== token || session.expiredAt < now) {
+  if (!session || session.token !== token) {
     throw new AuthenticationError()
+  }
+
+  if (session.expiredAt < now) {
+    // Time is up: mark the exam finished, so the timer's own lockAnswer call still counts.
+    await ctx.db.participant.update({
+      where: { id: session.participantId },
+      data: { lockedAt: session.expiredAt },
+    })
+    throw new Error("Waktu pengerjaan telah habis")
   }
 
   return await next({

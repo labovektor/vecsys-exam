@@ -1,8 +1,4 @@
-import {
-  forgotPasswordSchema,
-  loginSchema,
-  registerSchema,
-} from "@/features/admin-auth/schema"
+import { forgotPasswordSchema } from "@/features/admin-auth/schema"
 import { getBaseUrl } from "@/lib/get-base-url"
 import { supabaseAdminClient } from "@/lib/supabase/server"
 import {
@@ -12,32 +8,11 @@ import {
 } from "@/server/api/trpc"
 import z from "zod"
 
+// Sign-in and sign-up happen in the browser. Never call per-user auth methods on
+// supabaseAdminClient: it is shared by the whole server, and a session on it replaces the service-role key.
 export const adminAuthRouter = createTRPCRouter({
-  login: publicProcedure.input(loginSchema).mutation(async ({ input }) => {
-    const { email, password } = input
-
-    return supabaseAdminClient.auth.signInWithPassword({
-      email,
-      password,
-    })
-  }),
-
-  register: publicProcedure
-    .input(registerSchema)
-    .mutation(async ({ input }) => {
-      const { name, email, password } = input
-
-      return supabaseAdminClient.auth.signUp({
-        email,
-        password,
-        options: { data: { name } },
-      })
-    }),
-
   get: protectedProcedure.query(async ({ ctx }) => {
     const { user } = ctx
-
-    console.log(user.identities)
 
     return {
       id: user.id,
@@ -52,12 +27,12 @@ export const adminAuthRouter = createTRPCRouter({
         name: z.string(),
       }),
     )
-    .mutation(async ({ input }) => {
-      return supabaseAdminClient.auth.updateUser({
-        data: {
-          name: input.name,
-        },
-      })
+    .mutation(async ({ ctx, input }) => {
+      const { error } = await supabaseAdminClient.auth.admin.updateUserById(
+        ctx.user.id,
+        { user_metadata: { name: input.name } },
+      )
+      if (error) throw new Error(error.message)
     }),
 
   resetPasswordReq: publicProcedure

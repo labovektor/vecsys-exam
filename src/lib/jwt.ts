@@ -12,8 +12,10 @@ export function createJwt(
   })
 }
 
-export function verifyJwt(token: string) {
-  const payload = jwt.verify(token, process.env.JWT_SECRET!) as {
+export function verifyJwt(token: string, ignoreExpiration = false) {
+  const payload = jwt.verify(token, process.env.JWT_SECRET!, {
+    ignoreExpiration,
+  }) as {
     sub: string
     examId: string
   }

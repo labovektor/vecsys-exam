@@ -2,15 +2,27 @@
 
 import { prisma as db } from "@/server/db"
 import { addMinutes, isBefore } from "date-fns"
-import { createJwt } from "@/lib/jwt"
+import { createJwt, verifyJwt } from "@/lib/jwt"
 import { cookies } from "next/headers"
 import { appendActivityLog } from "@/lib/logger"
+import { PRE_LOGIN_COOKIE } from "@/server/api/routers/participant-auth"
 
-export async function loginAction(input: { participantId: string }) {
+export async function loginAction() {
   const c = await cookies()
+
+  // The participant comes from the cookie set after email + passcode were checked, never from the client.
+  let participantId: string
+  try {
+    participantId = verifyJwt(c.get(PRE_LOGIN_COOKIE)?.value ?? "").sub
+  } catch {
+    return {
+      error: "Sesi login tidak valid, silakan masuk kembali",
+    }
+  }
+
   const participant = await db.participant.findFirst({
     where: {
-      id: input.participantId,
+      id: participantId,
     },
     include: {
       exam: true,
@@ -74,8 +86,10 @@ export async function loginAction(input: { participantId: string }) {
 
     c.set("xt_val", token, {
       httpOnly: true,
+      secure: true,
       sameSite: "lax",
     })
+    c.delete(PRE_LOGIN_COOKIE)
 
     return { data: { expiredAt } }
   } else {
@@ -83,8 +97,6 @@ export async function loginAction(input: { participantId: string }) {
       (participant.participantSession.expiredAt.getTime() - now.getTime()) /
         1000,
     )
-
-    console.log("expiresIn", expiresIn)
 
     if (expiresIn <= 0) {
       return {
@@ -111,6 +123,7 @@ export async function loginAction(input: { participantId: string }) {
       secure: true,
       sameSite: "lax",
     })
+    c.delete(PRE_LOGIN_COOKIE)
 
     return { data: { expiredAt: participant.participantSession.expiredAt } }
   }

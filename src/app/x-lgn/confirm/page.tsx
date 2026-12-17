@@ -16,7 +16,7 @@ import { useTRPC } from "@/trpc/react"
 import { useQuery } from "@tanstack/react-query"
 import { AlarmClock, AlertCircle } from "lucide-react"
 import Image from "next/image"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 
 import React from "react"
 import { toast } from "sonner"
@@ -24,19 +24,14 @@ import { toast } from "sonner"
 const ExamLoginConfirmPage = () => {
   const [starting, setStarting] = React.useState(false)
   const router = useRouter()
-  const searchParams = useSearchParams()
-  const id = searchParams.get("xt_id")
-
   const trpc = useTRPC()
   const { data: exam, error } = useQuery(
-    trpc.participantAuth.getExam.queryOptions({
-      id: id ?? "",
-    }),
+    trpc.participantAuth.getExam.queryOptions(),
   )
 
   const confirmStart = async () => {
     setStarting(true)
-    const res = await loginAction({ participantId: id! })
+    const res = await loginAction()
     setStarting(false)
 
     if (res.error) {

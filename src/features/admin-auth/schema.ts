@@ -5,12 +5,6 @@ export const loginSchema = z.object({
   password: z.string().min(8),
 })
 
-export const registerSchema = loginSchema.extend({
-  name: z.string(),
-  email: z.string().email(),
-  password: z.string().min(8),
-})
-
 export const forgotPasswordSchema = z.object({
   email: z.string().email(),
 })
@@ -26,6 +20,5 @@ export const resetPasswordSchema = z
   })
 
 export type LoginSchemaType = z.infer<typeof loginSchema>
-export type RegisterSchemaType = z.infer<typeof registerSchema>
 export type ForgotPasswordSchemaType = z.infer<typeof forgotPasswordSchema>
 export type ResetPasswordSchemaType = z.infer<typeof resetPasswordSchema>

@@ -38,8 +38,8 @@ const ExamLoginForm = () => {
       onError: (err) => {
         toast.error(err.message)
       },
-      onSuccess: (data) => {
-        router.replace(`/x-lgn/confirm?xt_id=${data.id}`)
+      onSuccess: () => {
+        router.replace("/x-lgn/confirm")
       },
     }),
   )

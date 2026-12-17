@@ -3,6 +3,7 @@ import { createTRPCRouter, protectedProcedure } from "../trpc"
 import { parse } from "csv-parse/sync"
 import { addParticipantSchema } from "@/features/participant-management/schema"
 import type { AnswerRecordSchemaType } from "@/features/exam/schema"
+import { assertExamOwner, byParticipant } from "../ownership"
 
 export const participantManagementRouter = createTRPCRouter({
   getAllByExamId: protectedProcedure
@@ -11,14 +12,16 @@ export const participantManagementRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .query(({ ctx, input }) => {
+    .query(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, { id: input.id })
       return db.participant.findMany({
         where: {
           examId: input.id,
         },
         include: {
-          participantSession: true,
+          // Never send the session token: it is the participant's login.
+          participantSession: { select: { createdAt: true } },
         },
         orderBy: {
           name: "asc",
@@ -35,6 +38,7 @@ export const participantManagementRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, { id: input.examId })
       return db.participant.create({
         data: {
           name: input.data.name,
@@ -53,6 +57,7 @@ export const participantManagementRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, { id: input.examId })
 
       const records: { team_id: string; name: string; email: string }[] = parse(
         input.csv,
@@ -110,8 +115,9 @@ export const participantManagementRouter = createTRPCRouter({
         id: z.string(),
       }),
     )
-    .mutation(({ ctx, input }) => {
+    .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, byParticipant(input.id))
       return db.participant.delete({
         where: {
           id: input.id,
@@ -127,6 +133,7 @@ export const participantManagementRouter = createTRPCRouter({
     )
     .query(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, byParticipant(input.id))
       const answers = await db.participantAnswer.findMany({
         where: {
           participantId: input.id,
@@ -155,6 +162,7 @@ export const participantManagementRouter = createTRPCRouter({
     )
     .mutation(async ({ ctx, input }) => {
       const { db } = ctx
+      await assertExamOwner(db, ctx.user.id, byParticipant(input.id))
       return db.participant.update({
         where: {
           id: input.id,
