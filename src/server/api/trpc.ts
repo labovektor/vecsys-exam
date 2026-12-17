@@ -30,10 +30,28 @@ import { rateLimiter } from "@/lib/rate-limiter"
  * @see https://trpc.io/docs/server/context
  */
 
+/**
+ * Returns the client IP as seen by our reverse proxy.
+ *
+ * `x-forwarded-for` looks like "forged-by-client, ..., real-client-ip": each proxy appends
+ * the address it received the request from. Earlier entries can be sent by the client,
+ * so only the last one (added by our proxy) can be trusted.
+ *
+ * shortcut: assumes exactly one reverse proxy in front; with a CDN too, use its client-IP header.
+ */
+function getClientIp(headers: Headers): string {
+  const forwardedFor = headers.get("x-forwarded-for")
+  if (!forwardedFor) return "unknown"
+
+  const entries = forwardedFor.split(",")
+  const lastEntry = entries[entries.length - 1]!
+  return lastEntry.trim()
+}
+
 export const createTRPCContext = async (opts: { headers: Headers }) => {
   const c = await cookies()
 
-  const ip = opts.headers.get("x-forwarded-for")?.split(",")[0] ?? "unknown"
+  const ip = getClientIp(opts.headers)
   return {
     db: prisma,
     cookies: c,
@@ -122,7 +140,10 @@ const authMiddleware = t.middleware(async ({ ctx, next }) => {
       consumeKey: data.user.id,
     })
   } catch (error) {
-    throw new Error("Terlalu Banyak Request")
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Terlalu Banyak Request",
+    })
   }
 
   return await next({
@@ -147,13 +168,16 @@ const examMiddleware = t.middleware(async ({ ctx, next }) => {
 
   try {
     await rateLimiter({
-      points: 3,
+      points: 10,
       duration: 1,
       keyPrefix: "rl:exam",
       consumeKey: payload.sub,
     })
   } catch (error) {
-    throw new Error("Terlalu Banyak Request")
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Terlalu Banyak Request",
+    })
   }
 
   // Ambil session dari DB
@@ -207,7 +231,10 @@ const defaultRateLimiter = t.middleware(async ({ ctx, next }) => {
       consumeKey: ctx.ip,
     })
   } catch (error) {
-    throw new Error("Terlalu Banyak Request")
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Terlalu Banyak Request",
+    })
   }
   return await next()
 })
