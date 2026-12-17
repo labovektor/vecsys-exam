@@ -27,6 +27,8 @@ model Exam {
     duration    Int
     createdAt   DateTime      @default(now())
     updatedAt   DateTime      @updatedAt
+
+    @@index([userId])
 }
 
 model Participant {
@@ -43,6 +45,7 @@ model Participant {
     ParticipantAnswer  ParticipantAnswer[]
 
     @@unique([email, examId])
+    @@index([examId])
 }
 
 model ParticipantSession {
@@ -66,6 +69,8 @@ model Section {
     questions    Question[]
     createdAt    DateTime    @default(now())
     updatedAt    DateTime    @updatedAt
+
+    @@index([examId])
 }
 
 model Question {
@@ -80,6 +85,8 @@ model Question {
     ParticipantAnswer    ParticipantAnswer[]
     MultipleChoiceOption MultipleChoiceOption[]
     QuestionAttr         QuestionAttr?
+
+    @@index([sectionId])
 }
 
 model QuestionAttr {
@@ -98,6 +105,8 @@ model MultipleChoiceOption {
     question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
     text       String?
     image      String?
+
+    @@index([questionId])
 }
 
 model ParticipantAnswer {
@@ -114,6 +123,7 @@ model ParticipantAnswer {
     updatedAt     DateTime    @updatedAt
 
     @@unique([participantId, questionId])
+    @@index([questionId])
 }
 
 enum SectionType {
