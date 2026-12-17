@@ -9,6 +9,8 @@ import {
 } from "@/features/exam/schema"
 import { getRedisClient } from "@/lib/redis"
 import { activityLogtype, appendActivityLog } from "@/lib/logger"
+import type { ExamWithSectionQuestionAttr } from "@/features/types"
+import superjson from "superjson"
 
 export const MAX_FILE_SIZE_FILE = 10 * 1024 * 1024
 
@@ -23,11 +25,21 @@ export const examRouter = createTRPCRouter({
   getExam: examProcedure.query(async ({ ctx }) => {
     const examId = ctx.session.participant.examId
     const redis = getRedisClient()
+    // New key: entries cached as plain JSON under the bare examId do not parse with superjson.
+    const cacheKey = `exam:${examId}`
 
-    // const examRedis = await redis.get(examId);
-    // if (examRedis) {
-    //   return JSON.parse(examRedis);
-    // }
+    await appendActivityLog({
+      examId,
+      participantId: ctx.session.participant.id,
+      type: "access_exam",
+    })
+
+    // shortcut: admin edits reach participants only after the TTL (exam duration); delete the key on edit if that matters.
+    // superjson keeps the Date fields and the return type that JSON.parse would lose.
+    const examRedis = await redis.get(cacheKey)
+    if (examRedis) {
+      return superjson.parse<ExamWithSectionQuestionAttr>(examRedis)
+    }
 
     const exam = await ctx.db.exam.findFirst({
       where: {
@@ -60,13 +72,7 @@ export const examRouter = createTRPCRouter({
       })
     }
 
-    await appendActivityLog({
-      examId,
-      participantId: ctx.session.participant.id,
-      type: "access_exam",
-    })
-
-    await redis.setex(examId, exam.duration * 60, JSON.stringify(exam))
+    await redis.setex(cacheKey, exam.duration * 60, superjson.stringify(exam))
 
     return exam
   }),
