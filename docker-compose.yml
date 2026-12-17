@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/labovector/vecsys-exam:stable
+    image: ghcr.io/labovektor/vecsys-exam:stable
     pull_policy: always
     ports:
       - "4000:3000"
