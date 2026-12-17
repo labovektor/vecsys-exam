@@ -14,7 +14,41 @@ import superjson from "superjson"
 
 export const MAX_FILE_SIZE_FILE = 10 * 1024 * 1024
 
+const answerFilePrefix = (participantId: string, questionId: string) =>
+  `answer-${participantId}-${questionId}-`
+
 export const examRouter = createTRPCRouter({
+  // The browser uploads the answer PDF straight to Supabase with this token, so the file never passes through this server.
+  createAnswerUploadUrl: examProcedure
+    .input(z.object({ questionId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const { db, session } = ctx
+
+      const question = await db.question.findFirst({
+        where: {
+          id: input.questionId,
+          section: { examId: session.participant.examId, type: "FILE_ANSWER" },
+        },
+        select: { id: true },
+      })
+      if (!question) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Soal tidak ditemukan",
+        })
+      }
+
+      // A new name per upload: the token stays valid for 2 hours, so a fixed name
+      // would let a file be replaced after the exam is locked.
+      const path = `${answerFilePrefix(session.participantId, question.id)}${crypto.randomUUID()}.pdf`
+      const { data, error } = await supabaseAdminClient.storage
+        .from(Bucket.ANSWER)
+        .createSignedUploadUrl(path)
+      if (error) throw new Error(error.message)
+
+      return { path: data.path, token: data.token }
+    }),
+
   getSession: examProcedure.query(({ ctx }) => {
     return {
       session: ctx.session,
@@ -87,29 +121,42 @@ export const examRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const { db, session } = ctx
 
-      const tmp = new Date().getTime().toString()
-
-      // Upload answer file  if provided
+      // answerFile is the storage path the browser uploaded to (see createAnswerUploadUrl).
       let answerFileUrl: string | undefined = undefined
       if (input.answer.answerFile) {
-        const fileName = `answer-${session.participantId}-${input.questionId}.pdf`
-        const buffer = Buffer.from(input.answer.answerFile, "base64")
-
-        if (buffer.byteLength > MAX_FILE_SIZE_FILE) {
-          throw new Error("Ukuran gambar tidak boleh lebih dari 5MB")
+        const path = input.answer.answerFile
+        const prefix = answerFilePrefix(session.participantId, input.questionId)
+        if (
+          !path.startsWith(prefix) ||
+          !/^[0-9a-f-]{36}\.pdf$/.test(path.slice(prefix.length))
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "File jawaban tidak valid",
+          })
         }
 
-        const { data, error } = await supabaseAdminClient.storage
-          .from(Bucket.ANSWER)
-          .upload(fileName, buffer, {
-            contentType: "application/pdf",
-            cacheControl: "3600",
-            upsert: true,
+        const storage = supabaseAdminClient.storage.from(Bucket.ANSWER)
+        const { data: file, error } = await storage.info(path)
+        if (error) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "File jawaban belum terunggah",
           })
-        if (error) throw new Error(error.message)
-        answerFileUrl = supabaseAdminClient.storage
-          .from(Bucket.ANSWER)
-          .getPublicUrl(data.path).data.publicUrl
+        }
+        // The browser uploaded the file itself, so its size and type are checked here.
+        if (
+          (file.size ?? 0) > MAX_FILE_SIZE_FILE ||
+          file.contentType !== "application/pdf"
+        ) {
+          await storage.remove([path])
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: "File harus PDF dan tidak lebih dari 10MB",
+          })
+        }
+        // shortcut: the previous file of a replaced answer stays in the bucket; delete it here if storage grows.
+        answerFileUrl = storage.getPublicUrl(path).data.publicUrl
       }
 
       await appendActivityLog({
@@ -128,14 +175,14 @@ export const examRouter = createTRPCRouter({
         },
         update: {
           answerText: input.answer.answerText,
-          answerFile: answerFileUrl ? `${answerFileUrl}?t=${tmp}` : undefined,
+          answerFile: answerFileUrl,
           optionId: input.answer.optionId,
         },
         create: {
           participantId: session.participantId,
           questionId: input.questionId,
           answerText: input.answer.answerText,
-          answerFile: answerFileUrl ? `${answerFileUrl}?t=${tmp}` : undefined,
+          answerFile: answerFileUrl,
           optionId: input.answer.optionId,
         },
       })

@@ -3,39 +3,68 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useExam } from "@/hooks/use-exam"
-import { fileToBase64 } from "@/lib/form-utils"
+import { Bucket } from "@/lib/supabase/bucket"
+import { createClient } from "@/lib/supabase/client"
+import { useTRPC } from "@/trpc/react"
+import { useMutation } from "@tanstack/react-query"
 import { Check } from "lucide-react"
 import React from "react"
+import { toast } from "sonner"
+
+// Same limit the server checks in exam.saveAnswer.
+const MAX_FILE_SIZE = 10 * 1024 * 1024
 
 const FileAnswerForm = () => {
-  const [value, setValue] = React.useState<string>()
+  const [file, setFile] = React.useState<File>()
+  const [isUploading, setIsUploading] = React.useState(false)
   const { focusedQuestion, saveAnswer, answers, isSaving } = useExam()
+  const trpc = useTRPC()
+  const createUploadUrl = useMutation(
+    trpc.exam.createAnswerUploadUrl.mutationOptions(),
+  )
 
-  const handleChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) {
-      const base64 = await fileToBase64(file)
-      setValue(base64)
+  const upload = async () => {
+    if (!focusedQuestion || !file) return
+    if (file.size > MAX_FILE_SIZE) {
+      toast.error("Ukuran file tidak boleh lebih dari 10MB")
+      return
+    }
+
+    setIsUploading(true)
+    try {
+      const { path, token } = await createUploadUrl.mutateAsync({
+        questionId: focusedQuestion.id,
+      })
+      const supabase = await createClient()
+      const { error } = await supabase.storage
+        .from(Bucket.ANSWER)
+        .uploadToSignedUrl(path, token, file, {
+          contentType: "application/pdf",
+          cacheControl: "3600",
+        })
+      if (error) throw error
+
+      saveAnswer(focusedQuestion.id, { answerFile: path })
+      setFile(undefined)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal mengunggah file")
+    } finally {
+      setIsUploading(false)
     }
   }
+
+  const disabled = isSaving || isUploading
   return (
     <>
       <div className="flex gap-2">
         <Input
-          onChange={handleChange}
+          onChange={(e) => setFile(e.target.files?.[0])}
           type="file"
-          disabled={isSaving}
+          accept="application/pdf"
+          disabled={disabled}
           className="max-w-md"
         />
-        <Button
-          size="icon"
-          disabled={isSaving || !value}
-          onClick={() => {
-            if (!focusedQuestion) return
-            saveAnswer(focusedQuestion.id, { answerFile: value })
-            setValue(undefined)
-          }}
-        >
+        <Button size="icon" disabled={disabled || !file} onClick={upload}>
           <Check />
         </Button>
       </div>
