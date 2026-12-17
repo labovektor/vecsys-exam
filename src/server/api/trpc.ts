@@ -125,6 +125,19 @@ const timingMiddleware = t.middleware(async ({ next, path }) => {
   return result
 })
 
+export async function rateLimitOrThrow(
+  opts: Parameters<typeof rateLimiter>[0],
+) {
+  try {
+    await rateLimiter(opts)
+  } catch {
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Terlalu Banyak Request",
+    })
+  }
+}
+
 const authMiddleware = t.middleware(async ({ ctx, next }) => {
   const supabaseServerClient = createClient(ctx.cookies)
 
@@ -132,19 +145,12 @@ const authMiddleware = t.middleware(async ({ ctx, next }) => {
 
   if (!data.user) throw new AuthenticationError()
 
-  try {
-    await rateLimiter({
-      points: 10,
-      duration: 1,
-      keyPrefix: "rl:auth",
-      consumeKey: data.user.id,
-    })
-  } catch (error) {
-    throw new TRPCError({
-      code: "TOO_MANY_REQUESTS",
-      message: "Terlalu Banyak Request",
-    })
-  }
+  await rateLimitOrThrow({
+    points: 10,
+    duration: 1,
+    keyPrefix: "rl:auth",
+    consumeKey: data.user.id,
+  })
 
   return await next({
     ctx: {
@@ -166,19 +172,12 @@ const examMiddleware = t.middleware(async ({ ctx, next }) => {
     throw new AuthenticationError()
   }
 
-  try {
-    await rateLimiter({
-      points: 10,
-      duration: 1,
-      keyPrefix: "rl:exam",
-      consumeKey: payload.sub,
-    })
-  } catch (error) {
-    throw new TRPCError({
-      code: "TOO_MANY_REQUESTS",
-      message: "Terlalu Banyak Request",
-    })
-  }
+  await rateLimitOrThrow({
+    points: 10,
+    duration: 1,
+    keyPrefix: "rl:exam",
+    consumeKey: payload.sub,
+  })
 
   // Ambil session dari DB
   const session = await ctx.db.participantSession.findUnique({
@@ -223,19 +222,24 @@ const examMiddleware = t.middleware(async ({ ctx, next }) => {
 })
 
 const defaultRateLimiter = t.middleware(async ({ ctx, next }) => {
-  try {
-    await rateLimiter({
-      points: 10,
-      duration: 1,
-      keyPrefix: "rl:default",
-      consumeKey: ctx.ip,
-    })
-  } catch (error) {
-    throw new TRPCError({
-      code: "TOO_MANY_REQUESTS",
-      message: "Terlalu Banyak Request",
-    })
-  }
+  await rateLimitOrThrow({
+    points: 10,
+    duration: 1,
+    keyPrefix: "rl:default",
+    consumeKey: ctx.ip,
+  })
+  return await next()
+})
+
+// A school or lab puts all its students behind one IP, so this per-IP cap is loose.
+// Procedures on it must add their own per-account limit (see participantAuth.login).
+const sharedIpRateLimiter = t.middleware(async ({ ctx, next }) => {
+  await rateLimitOrThrow({
+    points: 100,
+    duration: 1,
+    keyPrefix: "rl:shared-ip",
+    consumeKey: ctx.ip,
+  })
   return await next()
 })
 
@@ -247,6 +251,7 @@ const defaultRateLimiter = t.middleware(async ({ ctx, next }) => {
  * are logged in.
  */
 export const publicProcedure = t.procedure.use(defaultRateLimiter)
+export const sharedIpProcedure = t.procedure.use(sharedIpRateLimiter)
 export const protectedProcedure = t.procedure.use(authMiddleware)
 
 export const examProcedure = t.procedure.use(examMiddleware)

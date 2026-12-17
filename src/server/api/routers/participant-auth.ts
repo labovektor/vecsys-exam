@@ -1,5 +1,5 @@
 import { loginSchema } from "@/features/participant-auth/schema"
-import { createTRPCRouter, publicProcedure } from "../trpc"
+import { createTRPCRouter, rateLimitOrThrow, sharedIpProcedure } from "../trpc"
 import { isBefore } from "date-fns"
 import { appendActivityLog } from "@/lib/logger"
 import { createJwt, verifyJwt } from "@/lib/jwt"
@@ -10,61 +10,70 @@ export const PRE_LOGIN_COOKIE = "xt_pre"
 const PRE_LOGIN_SECONDS = 10 * 60
 
 export const participantAuthRouter = createTRPCRouter({
-  login: publicProcedure.input(loginSchema).mutation(async ({ ctx, input }) => {
-    const { db } = ctx
-    const participants = await db.participant.findMany({
-      where: {
-        email: input.email,
-      },
-      include: {
-        exam: true,
-      },
-    })
+  login: sharedIpProcedure
+    .input(loginSchema)
+    .mutation(async ({ ctx, input }) => {
+      const { db } = ctx
+      // Per-email limit, so a shared school IP does not lock out the whole class.
+      await rateLimitOrThrow({
+        points: 10,
+        duration: 1,
+        keyPrefix: "rl:login",
+        consumeKey: input.email,
+      })
+      const participants = await db.participant.findMany({
+        where: {
+          email: input.email,
+        },
+        include: {
+          exam: true,
+        },
+      })
 
-    const participant = participants.find(
-      (p) => p.exam.passcode === input.examCode,
-    )
-    if (!participant) {
-      throw new Error("Email atau kode tidak valid")
-    }
+      const participant = participants.find(
+        (p) => p.exam.passcode === input.examCode,
+      )
+      if (!participant) {
+        throw new Error("Email atau kode tidak valid")
+      }
 
-    // Validate if participant is locked
-    if (participant.lockedAt) {
-      throw new Error("Anda sudah mengerjakan ujian ini")
-    }
+      // Validate if participant is locked
+      if (participant.lockedAt) {
+        throw new Error("Anda sudah mengerjakan ujian ini")
+      }
 
-    const now = new Date()
+      const now = new Date()
 
-    // Validate if exam is still axtive and not yet ended
-    if (!participant.exam.isActive) {
-      throw new Error("Ujian belum dimulai")
-    }
-    if (
-      isBefore(now, participant.exam.startTime) ||
-      isBefore(participant.exam.endTime, now)
-    ) {
-      throw new Error("Ujian belum dimulai atau sudah selesai")
-    }
+      // Validate if exam is still axtive and not yet ended
+      if (!participant.exam.isActive) {
+        throw new Error("Ujian belum dimulai")
+      }
+      if (
+        isBefore(now, participant.exam.startTime) ||
+        isBefore(participant.exam.endTime, now)
+      ) {
+        throw new Error("Ujian belum dimulai atau sudah selesai")
+      }
 
-    await appendActivityLog({
-      examId: participant.examId,
-      participantId: participant.id,
-      type: "login_exam",
-    })
+      await appendActivityLog({
+        examId: participant.examId,
+        participantId: participant.id,
+        type: "login_exam",
+      })
 
-    ctx.cookies.set(
-      PRE_LOGIN_COOKIE,
-      createJwt(participant.id, participant.examId, PRE_LOGIN_SECONDS),
-      {
-        httpOnly: true,
-        secure: true,
-        sameSite: "lax",
-        maxAge: PRE_LOGIN_SECONDS,
-      },
-    )
-  }),
+      ctx.cookies.set(
+        PRE_LOGIN_COOKIE,
+        createJwt(participant.id, participant.examId, PRE_LOGIN_SECONDS),
+        {
+          httpOnly: true,
+          secure: true,
+          sameSite: "lax",
+          maxAge: PRE_LOGIN_SECONDS,
+        },
+      )
+    }),
 
-  getExam: publicProcedure.query(async ({ ctx }) => {
+  getExam: sharedIpProcedure.query(async ({ ctx }) => {
     const { db } = ctx
     const token = ctx.cookies.get(PRE_LOGIN_COOKIE)?.value
     if (!token) throw new AuthenticationError()
