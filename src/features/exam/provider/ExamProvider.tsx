@@ -186,21 +186,29 @@ export default function ExamProvider({ children }: ExamContextProviderProps) {
     }),
   )
 
+  const finishExam = () =>
+    logoutAction()
+      .then(() => {
+        router.replace("/bye-bye")
+      })
+      .catch((err) => {
+        toast.error(err.message)
+      })
+
   const lockAnswer = useMutation(
     trpc.exam.lockAnswer.mutationOptions({
       onError: (err) => {
+        if (err.data?.code === "FORBIDDEN") return finishExam()
         toast.error(err.message)
       },
-      onSuccess: () =>
-        logoutAction()
-          .then(() => {
-            router.replace("/bye-bye")
-          })
-          .catch((err) => {
-            toast.error(err.message)
-          }),
+      onSuccess: finishExam,
     }),
   )
+
+  useEffect(() => {
+    if (sessionError?.data?.code === "FORBIDDEN") finishExam()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionError])
 
   const setFocusedBefore = () => {
     if (!exam || !focusedQuestion || !focusedSection) return

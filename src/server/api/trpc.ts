@@ -6,7 +6,7 @@
  * TL;DR - This is where all the tRPC server stuff is created and plugged in. The pieces you will
  * need to use are documented accordingly near the end.
  */
-import { initTRPC } from "@trpc/server"
+import { initTRPC, TRPCError } from "@trpc/server"
 import superjson from "superjson"
 import { ZodError } from "zod"
 
@@ -165,7 +165,11 @@ const examMiddleware = t.middleware(async ({ ctx, next }) => {
   })
 
   if (session?.participant.lockedAt) {
-    throw new Error("Anda sudah menyelesaikan pengerjaan soal!")
+    // FORBIDDEN tells the exam page the exam is over, so it sends the participant to /bye-bye.
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Anda sudah menyelesaikan pengerjaan soal!",
+    })
   }
 
   const now = new Date()
@@ -180,7 +184,10 @@ const examMiddleware = t.middleware(async ({ ctx, next }) => {
       where: { id: session.participantId },
       data: { lockedAt: session.expiredAt },
     })
-    throw new Error("Waktu pengerjaan telah habis")
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Waktu pengerjaan telah habis",
+    })
   }
 
   return await next({
